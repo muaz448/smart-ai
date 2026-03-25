@@ -1,0 +1,8 @@
+{
+  "name": "Copy of LearnSmart AI Educator",
+  "description": "An interactive AI-powered educational platform featuring adaptive tutoring, personalized quizzes, and visual concept exploration.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

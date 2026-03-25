@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{userId}
+    // Document ID: userId (Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required) - User's unique ID
+    //   - displayName: string (required) - User's name
+    //   - email: string (required) - User's email
+    //   - photoURL: string (optional) - Profile picture URL
+    //   - preferences: map (required) - User learning preferences
+    //     - learningStyle: string
+    //     - grade: string
+    //     - interests: list
+    //     - notificationsEnabled: bool
+    //   - createdAt: number (required) - Timestamp of creation
+    //
+    // Collection: /users/{userId}/stats/current
+    // Fields:
+    //   - quizzesTaken: int (required)
+    //   - averageScore: number (required)
+    //   - learningStreak: int (required)
+    //   - recentActivity: list (required)
+    //
+    // Collection: /users/{userId}/learningPaths/{pathId}
+    // Fields:
+    //   - id: string (required)
+    //   - subject: string (required)
+    //   - difficulty: string (required)
+    //   - assessmentSummary: string (required)
+    //   - learningStyle: string (required)
+    //   - modules: list (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "muazdari00@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() > 0 &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() < 100 &&
+             isValidEmail(data.email) &&
+             data.preferences is map &&
+             data.preferences.learningStyle is string &&
+             data.preferences.grade is string &&
+             data.preferences.interests is list &&
+             data.preferences.notificationsEnabled is bool &&
+             data.createdAt is number;
+    }
+
+    function isValidUserStats(data) {
+      return data.quizzesTaken is int && data.quizzesTaken >= 0 &&
+             data.averageScore is number && data.averageScore >= 0 && data.averageScore <= 100 &&
+             data.learningStreak is int && data.learningStreak >= 0 &&
+             data.recentActivity is list;
+    }
+
+    function isValidLearningPath(data) {
+      return data.id is string &&
+             data.subject is string &&
+             data.difficulty is string &&
+             data.assessmentSummary is string &&
+             data.learningStyle is string &&
+             data.modules is list;
+    }
+
+    function isValidSavedConcept(data) {
+      return data.id is string &&
+             data.concept is string && data.concept.size() > 0 &&
+             data.subject is string &&
+             data.imageUrl is string &&
+             data.explanation is string &&
+             data.timestamp is number;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data) && (request.resource.data.role == 'user' || !('role' in request.resource.data));
+      allow update: if isOwner(userId) && isValidUserProfile(request.resource.data) && (request.resource.data.role == resource.data.role || isAdmin());
+
+      match /stats/current {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isOwner(userId) && isValidUserStats(request.resource.data);
+      }
+
+      match /learningPaths/{pathId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isOwner(userId) && isValidLearningPath(request.resource.data);
+      }
+
+      match /savedConcepts/{conceptId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isOwner(userId) && isValidSavedConcept(request.resource.data);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
